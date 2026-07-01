@@ -924,7 +924,11 @@ In addition to the options provided in the base `OpenAI` client, the following o
 - `azure_ad_token` (or the `AZURE_OPENAI_AD_TOKEN` environment variable)
 - `azure_ad_token_provider`
 
-An example of using the client with Microsoft Entra ID (formerly known as Azure Active Directory) can be found [here](https://github.com/openai/openai-python/blob/main/examples/azure_ad.py).
+When authenticating with Microsoft Entra ID (formerly known as Azure Active Directory), pass the token
+through `azure_ad_token` or `azure_ad_token_provider`. The `api_key` option is for Azure OpenAI API keys
+and is sent as an `api-key` header, not as a bearer token.
+
+An example of using the client with Microsoft Entra ID can be found [here](https://github.com/openai/openai-python/blob/main/examples/azure_ad.py).
 
 ## Amazon Bedrock
 
