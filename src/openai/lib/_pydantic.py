@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import hashlib
 import inspect
 from typing import Any, TypeVar
 from typing_extensions import TypeGuard
@@ -11,6 +13,24 @@ from .._utils import is_dict as _is_dict, is_list
 from .._compat import PYDANTIC_V1, model_json_schema
 
 _T = TypeVar("_T")
+
+_INVALID_API_NAME_CHARS = re.compile(r"[^a-zA-Z0-9_-]+")
+
+
+def to_api_name(type_name: str) -> str:
+    """Derives a request `name` matching `^[a-zA-Z0-9_-]{1,64}$` from a type's `__name__`.
+
+    Ordinary class names are returned unchanged. Parameterized generics are named
+    like `Page[Item]`, so other characters become `_`, and names over 64
+    characters are cut and given a short hash suffix.
+    """
+    name = _INVALID_API_NAME_CHARS.sub("_", type_name)
+    if len(name) <= 64:
+        return name
+
+    # the hash keeps names that only differ after the cut distinct
+    digest = hashlib.sha256(type_name.encode()).hexdigest()[:8]
+    return f"{name[:55]}_{digest}"
 
 
 def to_strict_json_schema(model: type[pydantic.BaseModel] | pydantic.TypeAdapter[Any]) -> dict[str, Any]:

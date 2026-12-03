@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from enum import Enum
 from typing import List, Optional
 from typing_extensions import Literal, TypeVar
@@ -18,6 +19,7 @@ from ..utils import print_obj
 from ...conftest import base_url
 from ..snapshots import make_snapshot_request, make_async_snapshot_request
 from ..schema_types.query import Query
+from ..schema_types.generics import Item, Page, Envelope
 
 _T = TypeVar("_T")
 
@@ -847,6 +849,60 @@ def test_parse_non_strict_tools(client: OpenAI) -> None:
                 }
             ],
         )
+
+
+@pytest.mark.respx2(base_url=base_url)
+@pytest.mark.skipif(PYDANTIC_V1, reason="generic models are only supported in v2")
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_parse_generic_pydantic_model_names(
+    client: OpenAI, async_client: AsyncOpenAI, respx2_mock: MockRouter, sync: bool
+) -> None:
+    tool_call = {
+        "id": "call_1",
+        "type": "function",
+        "function": {"name": "Envelope_Page_Item_", "arguments": '{"value":{"items":[{"title":"b"}]}}'},
+    }
+    reply = {"role": "assistant", "content": '{"items":[{"title":"a"}]}', "tool_calls": [tool_call]}
+    route = respx2_mock.post("/chat/completions").respond(
+        json={
+            "id": "chatcmpl-1",
+            "object": "chat.completion",
+            "created": 0,
+            "model": "gpt-4o",
+            "choices": [{"index": 0, "finish_reason": "tool_calls", "message": reply}],
+        }
+    )
+    tools = [openai.pydantic_function_tool(Envelope[Page[Item]])]
+
+    if sync:
+        completion = client.chat.completions.parse(model="gpt-4o", messages=[], response_format=Page[Item], tools=tools)
+    else:
+        completion = await async_client.chat.completions.parse(
+            model="gpt-4o", messages=[], response_format=Page[Item], tools=tools
+        )
+
+    route.respond(content="data: [DONE]\n\n", headers={"content-type": "text/event-stream"})
+    if sync:
+        with client.chat.completions.stream(
+            model="gpt-4o", messages=[], response_format=Page[Item], tools=tools
+        ) as stream:
+            assert list(stream) == []
+    else:
+        async with async_client.chat.completions.stream(
+            model="gpt-4o", messages=[], response_format=Page[Item], tools=tools
+        ) as stream:
+            assert [event async for event in stream] == []
+
+    bodies = [json.loads(call.request.content) for call in route.calls]
+    assert [body["response_format"]["json_schema"]["name"] for body in bodies] == ["Page_Item_"] * 2
+    assert [body["tools"][0]["function"]["name"] for body in bodies] == ["Envelope_Page_Item_"] * 2
+
+    message = completion.choices[0].message
+    assert message.parsed == Page[Item](items=[Item(title="a")])
+    assert message.tool_calls is not None
+    assert message.tool_calls[0].function.parsed_arguments == Envelope[Page[Item]](
+        value=Page[Item](items=[Item(title="b")])
+    )
 
 
 @pytest.mark.respx2(base_url=base_url)

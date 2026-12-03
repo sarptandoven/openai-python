@@ -12,7 +12,7 @@ from ..._types import Omit, omit
 from ..._utils import is_dict, is_given
 from ..._compat import PYDANTIC_V1, model_parse_json
 from ..._models import construct_type_unchecked
-from .._pydantic import is_basemodel_type, to_strict_json_schema, is_dataclass_like_type
+from .._pydantic import to_api_name, is_basemodel_type, to_strict_json_schema, is_dataclass_like_type
 from ...types.chat import (
     ParsedChoice,
     ChatCompletion,
@@ -292,7 +292,7 @@ def type_to_response_format_param(
         "type": "json_schema",
         "json_schema": {
             "schema": to_strict_json_schema(json_schema_type),
-            "name": name,
+            "name": to_api_name(name),
             "strict": True,
         },
     }
