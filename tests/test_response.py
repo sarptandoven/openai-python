@@ -326,3 +326,63 @@ async def test_async_response_parse_expect_model_union_non_json_content(async_cl
     obj = await response.parse(to=cast(Any, Union[CustomModel, OtherModel]))
     assert isinstance(obj, str)
     assert obj == "foo"
+
+
+UNION_PARSE_CASES = [
+    pytest.param(
+        Union[CustomModel, None],
+        {"foo": "hello!", "bar": 2},
+        CustomModel(foo="hello!", bar=2),
+        id="typing-optional",
+    ),
+    pytest.param(Union[CustomModel, None], None, None, id="typing-optional-null"),
+    pytest.param(
+        CustomModel | None,
+        {"foo": "hello!", "bar": 2},
+        CustomModel(foo="hello!", bar=2),
+        id="pep604-optional",
+    ),
+    pytest.param(CustomModel | None, None, None, id="pep604-optional-null"),
+    pytest.param(Union[dict, list], ["hello!"], ["hello!"], id="typing-dict-or-list-array"),
+    pytest.param(dict | list, {"foo": "hello!"}, {"foo": "hello!"}, id="pep604-dict-or-list-object"),
+    pytest.param(dict | list, ["hello!"], ["hello!"], id="pep604-dict-or-list-array"),
+    pytest.param(
+        list[CustomModel] | None,
+        [{"foo": "hello!", "bar": 2}],
+        [CustomModel(foo="hello!", bar=2)],
+        id="pep604-optional-list",
+    ),
+]
+
+
+@pytest.mark.parametrize("to, body, expected", UNION_PARSE_CASES)
+def test_response_parse_union(client: OpenAI, to: Any, body: object, expected: object) -> None:
+    response = APIResponse(
+        raw=httpx2.Response(200, content=json.dumps(body), headers={"Content-Type": "application/json"}),
+        client=client,
+        stream=False,
+        stream_cls=None,
+        cast_to=str,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    obj = response.parse(to=to)
+    assert type(obj) is type(expected)
+    assert obj == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("to, body, expected", UNION_PARSE_CASES)
+async def test_async_response_parse_union(async_client: AsyncOpenAI, to: Any, body: object, expected: object) -> None:
+    response = AsyncAPIResponse(
+        raw=httpx2.Response(200, content=json.dumps(body), headers={"Content-Type": "application/json"}),
+        client=async_client,
+        stream=False,
+        stream_cls=None,
+        cast_to=str,
+        options=FinalRequestOptions.construct(method="get", url="/foo"),
+    )
+
+    obj = await response.parse(to=to)
+    assert type(obj) is type(expected)
+    assert obj == expected

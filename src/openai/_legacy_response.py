@@ -24,7 +24,7 @@ import httpx2
 import pydantic
 
 from ._types import NoneType
-from ._utils import is_given, extract_type_arg, is_annotated_type, is_type_alias_type
+from ._utils import is_given, is_union, extract_type_arg, is_annotated_type, is_type_alias_type
 from ._httpx2 import http_response_types
 from ._models import BaseModel, is_basemodel, add_request_id
 from ._constants import RAW_RESPONSE_HEADER
@@ -291,7 +291,7 @@ class LegacyAPIResponse(Generic[R]):
             cast_to is not object
             and not origin is list
             and not origin is dict
-            and not origin is Union
+            and not is_union(origin)
             and not issubclass(origin, BaseModel)
         ):
             raise RuntimeError(
