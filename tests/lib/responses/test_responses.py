@@ -6,17 +6,26 @@ from typing_extensions import TypeVar
 import pytest
 from inline_snapshot import snapshot
 
+import openai
 from openai import OpenAI, AsyncOpenAI
 from tests.respx2 import MockRouter
 from openai._types import omit
 from openai._utils import assert_signatures_in_sync
+from openai._compat import PYDANTIC_V1
 from openai._models import construct_type_unchecked
-from openai.types.responses import Response, ResponseCreatedEvent, ResponseOutputItemAddedEvent, response_create_params
+from openai.types.responses import (
+    Response,
+    ResponseCreatedEvent,
+    ResponseOutputItemAddedEvent,
+    ParsedResponseFunctionToolCall,
+    response_create_params,
+)
 from openai.lib._parsing._responses import parse_response
 from openai.lib.streaming.responses._responses import ResponseStreamState
 
 from ...conftest import base_url
 from ..snapshots import make_snapshot_request
+from ..schema_types.generics import Item, Page, Envelope
 
 _T = TypeVar("_T")
 
@@ -188,6 +197,50 @@ async def test_responses_helpers_forward_background_options(
     else:
         assert "background_options" not in parse_request
         assert "background_options" not in stream_request
+
+
+@pytest.mark.respx2(base_url=base_url)
+@pytest.mark.skipif(PYDANTIC_V1, reason="generic models are only supported in v2")
+@pytest.mark.parametrize("client,async_client", [(False, False)], indirect=True)
+@pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])
+async def test_parse_generic_pydantic_model_names(
+    client: OpenAI, async_client: AsyncOpenAI, respx2_mock: MockRouter, sync: bool
+) -> None:
+    text = '{"value":{"items":[{"title":"a"}]}}'
+    output: list[dict[str, object]] = [
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "annotations": [], "text": text}]},
+        {"type": "function_call", "call_id": "call_1", "name": "Page_Item_", "arguments": '{"items":[{"title":"b"}]}'},
+    ]
+    route = respx2_mock.post("/responses").respond(json={"output": output})
+    tools = [openai.pydantic_responses_function_tool(Page[Item])]
+
+    if sync:
+        response = client.responses.parse(model="gpt-4o", input="hi", text_format=Envelope[Page[Item]], tools=tools)
+    else:
+        response = await async_client.responses.parse(
+            model="gpt-4o", input="hi", text_format=Envelope[Page[Item]], tools=tools
+        )
+
+    route.respond(content="data: [DONE]\n\n", headers={"content-type": "text/event-stream"})
+    if sync:
+        with client.responses.stream(
+            model="gpt-4o", input="hi", text_format=Envelope[Page[Item]], tools=tools
+        ) as stream:
+            assert list(stream) == []
+    else:
+        async with async_client.responses.stream(
+            model="gpt-4o", input="hi", text_format=Envelope[Page[Item]], tools=tools
+        ) as stream:
+            assert [event async for event in stream] == []
+
+    bodies = [json.loads(call.request.content) for call in route.calls]
+    assert [body["text"]["format"]["name"] for body in bodies] == ["Envelope_Page_Item_"] * 2
+    assert [body["tools"][0]["name"] for body in bodies] == ["Page_Item_"] * 2
+
+    assert response.output_parsed == Envelope[Page[Item]](value=Page[Item](items=[Item(title="a")]))
+    function_call = response.output[1]
+    assert isinstance(function_call, ParsedResponseFunctionToolCall)
+    assert function_call.parsed_arguments == Page[Item](items=[Item(title="b")])
 
 
 @pytest.mark.parametrize("sync", [True, False], ids=["sync", "async"])

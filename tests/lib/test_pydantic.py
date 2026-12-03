@@ -1,15 +1,21 @@
 from __future__ import annotations
 
+import re
 from enum import Enum
+from typing import Any, Union
 
-from pydantic import Field, BaseModel
+import pytest
+from pydantic import Field, BaseModel, create_model
 from inline_snapshot import snapshot
 
 import openai
+from openai.lib import type_to_response_format_param
+from openai._utils import is_given
 from openai._compat import PYDANTIC_V1
 from openai.lib._pydantic import to_strict_json_schema
 
 from .schema_types.query import Query
+from .schema_types.generics import Item, Page, Envelope
 
 
 def test_most_types() -> None:
@@ -409,3 +415,44 @@ def test_nested_inline_ref_expansion() -> None:
                 "additionalProperties": False,
             }
         )
+
+
+API_NAME_PATTERN = re.compile(r"[a-zA-Z0-9_-]{1,64}")
+
+
+def _derived_names(model: Any) -> list[str]:
+    response_format = type_to_response_format_param(model)
+    assert is_given(response_format) and response_format["type"] == "json_schema"
+    return [
+        response_format["json_schema"]["name"],
+        openai.pydantic_function_tool(model)["function"]["name"],
+        openai.pydantic_responses_function_tool(model)["name"],
+    ]
+
+
+@pytest.mark.skipif(PYDANTIC_V1, reason="generic models are only supported in v2")
+@pytest.mark.parametrize(
+    "model,expected",
+    [
+        (Page[Item], "Page_Item_"),
+        (Envelope[Page[Item]], "Envelope_Page_Item_"),
+        (Page[Union[Item, int]], "Page_Union_Item_int_"),
+        (Envelope[Envelope[Envelope[Envelope[Envelope[Envelope[Page[Item]]]]]]], "Envelope_" * 6 + "Page_Item_"),
+    ],
+    ids=["generic", "nested", "union", "nested-70-chars"],
+)
+def test_generic_model_names_match_api_pattern(model: Any, expected: str) -> None:
+    assert _derived_names(model) == [expected] * 3
+    assert openai.pydantic_function_tool(model, name="FictionalPage")["function"]["name"] == "FictionalPage"
+
+
+def test_overlong_model_names_are_capped_and_stay_distinct() -> None:
+    models: list[Any] = [create_model("VeryLongModelName" * 4 + suffix, value=(int, ...)) for suffix in ("A", "B")]
+    if not PYDANTIC_V1:
+        models += [Envelope[model] for model in models]
+
+    names = [_derived_names(model) for model in models]
+    for derived in names:
+        assert len(set(derived)) == 1
+        assert API_NAME_PATTERN.fullmatch(derived[0])
+    assert len({derived[0] for derived in names}) == len(models)
