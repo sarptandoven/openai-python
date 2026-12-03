@@ -99,6 +99,8 @@ def parse_chat_completion(
     input_tools: Iterable[ChatCompletionToolUnionParam] | Omit,
     chat_completion: ChatCompletion | ParsedChatCompletion[object],
 ) -> ParsedChatCompletion[ResponseFormatT]:
+    # Keep generic annotations in quoted casts: specializing on the free TypeVar
+    # makes Pydantic serialize `parsed` against its `None` default.
     if is_given(input_tools):
         input_tools = [t for t in input_tools]
     else:
@@ -148,7 +150,7 @@ def parse_chat_completion(
 
         choices.append(
             construct_type_unchecked(
-                type_=ParsedChoice[ResponseFormatT],
+                type_=cast("type[ParsedChoice[ResponseFormatT]]", ParsedChoice),
                 value={
                     **choice.to_dict(),
                     "message": {
@@ -164,7 +166,7 @@ def parse_chat_completion(
         )
 
     return construct_type_unchecked(
-        type_=ParsedChatCompletion[ResponseFormatT],
+        type_=cast("type[ParsedChatCompletion[ResponseFormatT]]", ParsedChatCompletion),
         value={
             **chat_completion.to_dict(),
             "choices": choices,
