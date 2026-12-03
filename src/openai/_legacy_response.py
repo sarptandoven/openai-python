@@ -136,7 +136,8 @@ class LegacyAPIResponse(Generic[R]):
             return cached
 
         parsed = self._parse(to=to)
-        if is_given(self._options.post_parser):
+        # Post-parsers act on response models and streams; a plain-data `to` such as `dict` is returned as parsed.
+        if is_given(self._options.post_parser) and (to is None or isinstance(parsed, (BaseModel, Stream, AsyncStream))):
             parsed = self._options.post_parser(parsed)
 
         if isinstance(parsed, BaseModel):
